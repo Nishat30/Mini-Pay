@@ -159,7 +159,6 @@ Updated in the same commit that adds, moves, or removes a file.
 | `architecture.md` | Mermaid diagrams: components, state machine, sequences | README |
 | `code-map.md` | This file — maps every file to its purpose | Developers |
 | `work-log.md` | Chronological log of work done and why | Developers, interviews |
-| `ai-usage-log.md` | Log of AI-generated content and how it was verified | Interviews |
 | `adr/0001-stack-and-why.md` | Technology stack selection rationale | Architecture decisions |
 | `adr/0002-single-transaction-idempotency.md` | Single-transaction idempotency and response caching | Architecture decisions |
 | `adr/0003-webhook-reliability.md` | Webhook reliability, HMAC signatures, and SSRF prevention | Architecture decisions |

@@ -139,7 +139,6 @@ go run ./cmd/minipay admin dashboard -port 8081
 - [Code Map](docs/code-map.md) — Every file and its purpose
 - [Work Log](docs/work-log.md) — What was built and why
 - [Design Decisions](docs/adr/) — ADRs for every non-obvious choice
-- [AI Usage Log](docs/ai-usage-log.md) — What was AI-generated and how it was verified
 
 ## Security
 
