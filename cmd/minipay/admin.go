@@ -30,12 +30,13 @@ import (
 	"github.com/minipay/minipay/internal/ledger"
 	"github.com/minipay/minipay/internal/platform"
 	"github.com/minipay/minipay/internal/platform/db"
+	"github.com/minipay/minipay/internal/processor"
 	"github.com/minipay/minipay/internal/webhooks"
 )
 
 func runAdmin(cfg *platform.Config, logger *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: minipay admin <command>\n\nCommands:\n  create-merchant   Create a new merchant\n  check-ledger      Verify ledger invariants\n  list-reviews      List payments requiring review\n  review-payment    Approve or decline a payment under review\n  inspect-risk      Inspect risk decisions for a payment\n  dashboard         Launch admin web dashboard")
+		return fmt.Errorf("usage: minipay admin <command>\n\nCommands:\n  create-merchant   Create a new merchant\n  check-ledger      Verify ledger invariants\n  list-reviews      List payments requiring review\n  review-payment    Approve or decline a payment under review\n  inspect-risk      Inspect risk decisions for a payment\n  dashboard         Launch admin web dashboard\n  settle-stale      Settle stale processing payments")
 	}
 
 	ctx := context.Background()
@@ -239,6 +240,174 @@ func runAdmin(cfg *platform.Config, logger *slog.Logger, args []string) error {
 			fmt.Printf("  Rule: %-15s | Outcome: %-8s | Detail: %s | At: %s\n",
 				d.Rule, d.Outcome, string(d.Detail), d.CreatedAt.Time.Format(time.RFC3339))
 		}
+		return nil
+
+	case "settle-stale":
+		fs := flag.NewFlagSet("settle-stale", flag.ExitOnError)
+		limit := fs.Int("limit", 0, "Maximum number of stale payments to settle (0 for all)")
+		_ = fs.Parse(args[1:])
+
+		stalePayments, err := queries.ListPaymentsByStatus(ctx, "processing")
+		if err != nil {
+			return fmt.Errorf("failed to query processing payments: %w", err)
+		}
+
+		if len(stalePayments) == 0 {
+			fmt.Println("No processing payments found to settle.")
+			return nil
+		}
+
+		count := len(stalePayments)
+		if *limit > 0 && *limit < count {
+			stalePayments = stalePayments[:*limit]
+			count = *limit
+		}
+
+		fmt.Printf("Settling %d stale processing payment(s)...\n", count)
+		// For admin backfill settling, use 0 delay so settlement completes quickly
+		psp := processor.NewSimulatorWithConfig(processor.SimulatorConfig{
+			FailAmountSuffix: 99,
+			SlowAmountSuffix: 98,
+			SlowDelay:        0,
+			MinDelay:         0,
+			MaxDelay:         0,
+		})
+		ledgerService := ledger.NewService(queries)
+
+		succeededCount := 0
+		failedCount := 0
+
+		for _, p := range stalePayments {
+			chargeRes, chargeErr := psp.Charge(ctx, processor.ChargeRequest{
+				PaymentID: p.ID,
+				Amount:    p.Amount,
+				Currency:  p.Currency,
+			})
+			if chargeErr != nil {
+				fmt.Printf("  [SKIP] Payment %s charge error: %v\n", p.ID, chargeErr)
+				continue
+			}
+
+			err = platform.WithTx(ctx, pool, func(tx pgx.Tx) error {
+				txQueries := queries.WithTx(tx)
+
+				// Lock payment
+				payment, err := txQueries.GetPaymentByIDForUpdate(ctx, db.GetPaymentByIDForUpdateParams{
+					ID:         p.ID,
+					MerchantID: p.MerchantID,
+				})
+				if err != nil {
+					return fmt.Errorf("failed to lock payment %s: %w", p.ID, err)
+				}
+
+				if payment.Status != "processing" {
+					// Already settled
+					return nil
+				}
+
+				if chargeRes.Success {
+					_, err = txQueries.UpdatePaymentStatus(ctx, db.UpdatePaymentStatusParams{
+						ID:           payment.ID,
+						FromStatus:   "processing",
+						ToStatus:     "succeeded",
+						ProcessorRef: pgtype.Text{String: chargeRes.ProcessorRef, Valid: true},
+					})
+					if err != nil {
+						return fmt.Errorf("failed to update payment to succeeded: %w", err)
+					}
+
+					_, err = txQueries.InsertPaymentEvent(ctx, db.InsertPaymentEventParams{
+						PaymentID:  payment.ID,
+						FromStatus: pgtype.Text{String: "processing", Valid: true},
+						ToStatus:   "succeeded",
+						Reason:     pgtype.Text{String: "settle_stale_succeeded", Valid: true},
+					})
+					if err != nil {
+						return fmt.Errorf("failed to record payment event: %w", err)
+					}
+
+					if err := ledgerService.PostCapture(ctx, txQueries, payment.ID, payment.MerchantID, payment.Currency, payment.Amount); err != nil {
+						return fmt.Errorf("failed to post ledger capture: %w", err)
+					}
+
+					eventPayload, _ := json.Marshal(map[string]any{
+						"payment_id":    payment.ID,
+						"amount":        payment.Amount,
+						"currency":      payment.Currency,
+						"status":        "succeeded",
+						"processor_ref": chargeRes.ProcessorRef,
+					})
+					_, err = txQueries.CreateOutboxEvent(ctx, db.CreateOutboxEventParams{
+						MerchantID:  payment.MerchantID,
+						AggregateID: payment.ID,
+						Type:        "payment.succeeded",
+						Payload:     eventPayload,
+					})
+					if err != nil {
+						return fmt.Errorf("failed to enqueue payment.succeeded outbox event: %w", err)
+					}
+					succeededCount++
+				} else {
+					failureCode := "generic_decline"
+					if chargeRes.FailureCode != "" {
+						failureCode = chargeRes.FailureCode
+					}
+
+					_, err = txQueries.UpdatePaymentStatus(ctx, db.UpdatePaymentStatusParams{
+						ID:          payment.ID,
+						FromStatus:  "processing",
+						ToStatus:    "failed",
+						FailureCode: pgtype.Text{String: failureCode, Valid: true},
+					})
+					if err != nil {
+						return fmt.Errorf("failed to update payment to failed: %w", err)
+					}
+
+					_, err = txQueries.InsertPaymentEvent(ctx, db.InsertPaymentEventParams{
+						PaymentID:  payment.ID,
+						FromStatus: pgtype.Text{String: "processing", Valid: true},
+						ToStatus:   "failed",
+						Reason:     pgtype.Text{String: "settle_stale_failed", Valid: true},
+					})
+					if err != nil {
+						return fmt.Errorf("failed to record payment event: %w", err)
+					}
+
+					eventPayload, _ := json.Marshal(map[string]any{
+						"payment_id":   payment.ID,
+						"amount":       payment.Amount,
+						"currency":     payment.Currency,
+						"status":       "failed",
+						"failure_code": failureCode,
+					})
+					_, err = txQueries.CreateOutboxEvent(ctx, db.CreateOutboxEventParams{
+						MerchantID:  payment.MerchantID,
+						AggregateID: payment.ID,
+						Type:        "payment.failed",
+						Payload:     eventPayload,
+					})
+					if err != nil {
+						return fmt.Errorf("failed to enqueue payment.failed outbox event: %w", err)
+					}
+					failedCount++
+				}
+
+				// Mark any pending payment.process outbox events for this payment as processed
+				return txQueries.MarkOutboxProcessedByAggregate(ctx, p.ID)
+			})
+
+			if err != nil {
+				fmt.Printf("  [FAIL] Failed settling payment %s: %v\n", p.ID, err)
+			} else {
+				outcome := "failed"
+				if chargeRes.Success {
+					outcome = "succeeded"
+				}
+				fmt.Printf("  [SETTLED] Payment %s -> %s (amount: %d %s)\n", p.ID, outcome, p.Amount, p.Currency)
+			}
+		}
+
+		fmt.Printf("Done. Settled %d payments (%d succeeded, %d failed).\n", succeededCount+failedCount, succeededCount, failedCount)
 		return nil
 
 	case "dashboard":

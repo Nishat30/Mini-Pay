@@ -50,6 +50,7 @@ type Querier interface {
 	ListRefundsForPayment(ctx context.Context, paymentID string) ([]Refunds, error)
 	ListRiskDecisionsForPayment(ctx context.Context, paymentID string) ([]RiskDecisions, error)
 	MarkOutboxProcessed(ctx context.Context, id int64) error
+	MarkOutboxProcessedByAggregate(ctx context.Context, aggregateID string) error
 	ScheduleOutboxRetry(ctx context.Context, arg ScheduleOutboxRetryParams) error
 	UpdateDeliveryFailure(ctx context.Context, arg UpdateDeliveryFailureParams) error
 	UpdateDeliverySuccess(ctx context.Context, arg UpdateDeliverySuccessParams) error

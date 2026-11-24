@@ -168,6 +168,17 @@ func (q *Queries) MarkOutboxProcessed(ctx context.Context, id int64) error {
 	return err
 }
 
+const markOutboxProcessedByAggregate = `-- name: MarkOutboxProcessedByAggregate :exec
+UPDATE outbox_events
+SET processed_at = now()
+WHERE aggregate_id = $1 AND processed_at IS NULL
+`
+
+func (q *Queries) MarkOutboxProcessedByAggregate(ctx context.Context, aggregateID string) error {
+	_, err := q.db.Exec(ctx, markOutboxProcessedByAggregate, aggregateID)
+	return err
+}
+
 const scheduleOutboxRetry = `-- name: ScheduleOutboxRetry :exec
 UPDATE outbox_events
 SET available_at = $2
