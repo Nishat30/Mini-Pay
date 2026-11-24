@@ -83,6 +83,38 @@ func (q *Queries) GetMerchantByID(ctx context.Context, id string) (Merchants, er
 	return i, err
 }
 
+const listMerchants = `-- name: ListMerchants :many
+SELECT id, name, api_key_hash, webhook_url, webhook_secret, created_at FROM merchants
+ORDER BY created_at DESC
+`
+
+func (q *Queries) ListMerchants(ctx context.Context) ([]Merchants, error) {
+	rows, err := q.db.Query(ctx, listMerchants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Merchants
+	for rows.Next() {
+		var i Merchants
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ApiKeyHash,
+			&i.WebhookUrl,
+			&i.WebhookSecret,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateMerchantWebhook = `-- name: UpdateMerchantWebhook :one
 UPDATE merchants
 SET webhook_url = $2

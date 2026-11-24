@@ -16,3 +16,8 @@ UPDATE merchants
 SET webhook_url = $2
 WHERE id = $1
 RETURNING *;
+
+-- name: ListMerchants :many
+SELECT * FROM merchants
+ORDER BY created_at DESC;
+

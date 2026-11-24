@@ -235,3 +235,56 @@ func (q *Queries) GetLedgerTransactionByRef(ctx context.Context, reference strin
 	)
 	return i, err
 }
+
+const listLedgerEntriesForPayment = `-- name: ListLedgerEntriesForPayment :many
+SELECT e.id, e.transaction_id, e.account_id, e.direction, e.amount, e.currency, a.kind as account_kind, t.kind as transaction_kind, t.reference, t.created_at
+FROM ledger_entries e
+JOIN ledger_transactions t ON e.transaction_id = t.id
+JOIN ledger_accounts a ON e.account_id = a.id
+WHERE t.payment_id = $1
+ORDER BY e.id ASC
+`
+
+type ListLedgerEntriesForPaymentRow struct {
+	ID              int64              `json:"id"`
+	TransactionID   string             `json:"transaction_id"`
+	AccountID       string             `json:"account_id"`
+	Direction       string             `json:"direction"`
+	Amount          int64              `json:"amount"`
+	Currency        string             `json:"currency"`
+	AccountKind     string             `json:"account_kind"`
+	TransactionKind string             `json:"transaction_kind"`
+	Reference       string             `json:"reference"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListLedgerEntriesForPayment(ctx context.Context, paymentID string) ([]ListLedgerEntriesForPaymentRow, error) {
+	rows, err := q.db.Query(ctx, listLedgerEntriesForPayment, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLedgerEntriesForPaymentRow
+	for rows.Next() {
+		var i ListLedgerEntriesForPaymentRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TransactionID,
+			&i.AccountID,
+			&i.Direction,
+			&i.Amount,
+			&i.Currency,
+			&i.AccountKind,
+			&i.TransactionKind,
+			&i.Reference,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

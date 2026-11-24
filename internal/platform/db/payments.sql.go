@@ -222,6 +222,39 @@ func (q *Queries) InsertPaymentEvent(ctx context.Context, arg InsertPaymentEvent
 	return i, err
 }
 
+const listPaymentEventsByPaymentID = `-- name: ListPaymentEventsByPaymentID :many
+SELECT id, payment_id, from_status, to_status, reason, created_at FROM payment_events
+WHERE payment_id = $1
+ORDER BY created_at ASC
+`
+
+func (q *Queries) ListPaymentEventsByPaymentID(ctx context.Context, paymentID string) ([]PaymentEvents, error) {
+	rows, err := q.db.Query(ctx, listPaymentEventsByPaymentID, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PaymentEvents
+	for rows.Next() {
+		var i PaymentEvents
+		if err := rows.Scan(
+			&i.ID,
+			&i.PaymentID,
+			&i.FromStatus,
+			&i.ToStatus,
+			&i.Reason,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPayments = `-- name: ListPayments :many
 SELECT id, merchant_id, amount, amount_refunded, currency, status, processor, processor_ref, failure_code, metadata, version, created_at, updated_at FROM payments
 WHERE merchant_id = $1
@@ -370,6 +403,61 @@ func (q *Queries) ListRefundsForPayment(ctx context.Context, paymentID string) (
 			&i.PaymentID,
 			&i.Amount,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchPaymentsAdmin = `-- name: SearchPaymentsAdmin :many
+SELECT id, merchant_id, amount, amount_refunded, currency, status, processor, processor_ref, failure_code, metadata, version, created_at, updated_at FROM payments
+WHERE ($2::text IS NULL OR status = $2)
+  AND ($3::text IS NULL OR merchant_id = $3)
+  AND ($4::text IS NULL OR id ILIKE '%' || $4 || '%' OR processor_ref ILIKE '%' || $4 || '%')
+ORDER BY created_at DESC
+LIMIT $1
+`
+
+type SearchPaymentsAdminParams struct {
+	Limit      int32       `json:"limit"`
+	Status     pgtype.Text `json:"status"`
+	MerchantID pgtype.Text `json:"merchant_id"`
+	Search     pgtype.Text `json:"search"`
+}
+
+func (q *Queries) SearchPaymentsAdmin(ctx context.Context, arg SearchPaymentsAdminParams) ([]Payments, error) {
+	rows, err := q.db.Query(ctx, searchPaymentsAdmin,
+		arg.Limit,
+		arg.Status,
+		arg.MerchantID,
+		arg.Search,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Payments
+	for rows.Next() {
+		var i Payments
+		if err := rows.Scan(
+			&i.ID,
+			&i.MerchantID,
+			&i.Amount,
+			&i.AmountRefunded,
+			&i.Currency,
+			&i.Status,
+			&i.Processor,
+			&i.ProcessorRef,
+			&i.FailureCode,
+			&i.Metadata,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}

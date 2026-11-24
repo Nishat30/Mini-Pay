@@ -169,6 +169,85 @@ func (q *Queries) ListRecentWebhookDeliveries(ctx context.Context, limit int32) 
 	return items, nil
 }
 
+const listWebhookDeliveriesForPayment = `-- name: ListWebhookDeliveriesForPayment :many
+SELECT d.id, d.merchant_id, d.event_id, d.state, d.attempts, d.next_attempt_at, d.last_status, d.last_error, d.created_at, e.type as event_type
+FROM webhook_deliveries d
+JOIN outbox_events e ON d.event_id = e.id
+WHERE e.aggregate_id = $1
+ORDER BY d.created_at DESC
+`
+
+type ListWebhookDeliveriesForPaymentRow struct {
+	ID            string             `json:"id"`
+	MerchantID    string             `json:"merchant_id"`
+	EventID       int64              `json:"event_id"`
+	State         string             `json:"state"`
+	Attempts      int32              `json:"attempts"`
+	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
+	LastStatus    pgtype.Int4        `json:"last_status"`
+	LastError     pgtype.Text        `json:"last_error"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	EventType     string             `json:"event_type"`
+}
+
+func (q *Queries) ListWebhookDeliveriesForPayment(ctx context.Context, aggregateID string) ([]ListWebhookDeliveriesForPaymentRow, error) {
+	rows, err := q.db.Query(ctx, listWebhookDeliveriesForPayment, aggregateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWebhookDeliveriesForPaymentRow
+	for rows.Next() {
+		var i ListWebhookDeliveriesForPaymentRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MerchantID,
+			&i.EventID,
+			&i.State,
+			&i.Attempts,
+			&i.NextAttemptAt,
+			&i.LastStatus,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.EventType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const retryWebhookDelivery = `-- name: RetryWebhookDelivery :one
+UPDATE webhook_deliveries
+SET state = 'pending',
+    attempts = 0,
+    next_attempt_at = now(),
+    last_error = NULL
+WHERE id = $1
+RETURNING id, merchant_id, event_id, state, attempts, next_attempt_at, last_status, last_error, created_at
+`
+
+func (q *Queries) RetryWebhookDelivery(ctx context.Context, id string) (WebhookDeliveries, error) {
+	row := q.db.QueryRow(ctx, retryWebhookDelivery, id)
+	var i WebhookDeliveries
+	err := row.Scan(
+		&i.ID,
+		&i.MerchantID,
+		&i.EventID,
+		&i.State,
+		&i.Attempts,
+		&i.NextAttemptAt,
+		&i.LastStatus,
+		&i.LastError,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const updateDeliveryFailure = `-- name: UpdateDeliveryFailure :exec
 UPDATE webhook_deliveries
 SET state = $2,

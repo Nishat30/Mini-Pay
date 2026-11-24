@@ -62,3 +62,9 @@ SELECT
     )::bigint AS duplicate_payments
 FROM idempotency_keys;
 
+-- name: GetIdempotencyKeyByPaymentID :one
+SELECT * FROM idempotency_keys
+WHERE (response_body->>'id')::text = $1::text
+LIMIT 1;
+
+

@@ -71,4 +71,18 @@ SELECT * FROM payments
 ORDER BY created_at DESC
 LIMIT $1;
 
+-- name: ListPaymentEventsByPaymentID :many
+SELECT * FROM payment_events
+WHERE payment_id = $1
+ORDER BY created_at ASC;
+
+-- name: SearchPaymentsAdmin :many
+SELECT * FROM payments
+WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
+  AND (sqlc.narg('merchant_id')::text IS NULL OR merchant_id = sqlc.narg('merchant_id'))
+  AND (sqlc.narg('search')::text IS NULL OR id ILIKE '%' || sqlc.narg('search') || '%' OR processor_ref ILIKE '%' || sqlc.narg('search') || '%')
+ORDER BY created_at DESC
+LIMIT $1;
+
+
 

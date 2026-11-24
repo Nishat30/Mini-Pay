@@ -65,6 +65,11 @@ func Authenticate(queries *db.Queries) func(http.Handler) http.Handler {
 	}
 }
 
+// ContextWithMerchant attaches an authenticated merchant to the context.
+func ContextWithMerchant(ctx context.Context, m *db.Merchants) context.Context {
+	return context.WithValue(ctx, merchantContextKey, m)
+}
+
 // MerchantFromContext extracts the authenticated merchant from request context.
 func MerchantFromContext(ctx context.Context) (*db.Merchants, error) {
 	merchant, ok := ctx.Value(merchantContextKey).(*db.Merchants)

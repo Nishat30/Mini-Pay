@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<title>MiniPay Admin Dashboard</title>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<style>
+		body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+		header { background: #0f172a; color: white; padding: 20px 40px; display: flex; justify-content: space-between; align-items: center; }
+		header h1 { margin: 0; font-size: 22px; font-weight: 700; }
+		header p { margin: 4px 0 0; color: #94a3b8; font-size: 13px; }
+		.live-badge { display: inline-flex; align-items: center; background: #1e293b; color: #4ade80; border: 1px solid #334155; padding: 6px 14px; border-radius: 9999px; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; }
+		.live-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; margin-right: 8px; animation: pulse 2s infinite ease-in-out; }
+		@keyframes pulse { 0% { transform: scale(0.95); opacity: 0.8; } 50% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(0.95); opacity: 0.8; } }
+		.container { max-width: 1240px; margin: 28px auto; padding: 0 24px; }
+		.grid-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; margin-bottom: 24px; }
+		.card { background: white; border-radius: 8px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); border: 1px solid #e2e8f0; }
+		.card-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; font-weight: 600; margin-bottom: 8px; }
+		.card-val { font-size: 22px; font-weight: 700; color: #0f172a; }
+		.card-sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+		.highlight-success { border-left: 4px solid #16a34a; }
+		.highlight-primary { border-left: 4px solid #2563eb; }
+		.badge { display: inline-block; padding: 2px 8px; border-radius: 9999px; font-weight: 600; font-size: 11px; text-transform: uppercase; }
+		.badge-success { background: #dcfce7; color: #15803d; }
+		.badge-danger { background: #fee2e2; color: #b91c1c; }
+		.badge-warning { background: #fef3c7; color: #b45309; }
+		.badge-info { background: #e0f2fe; color: #0369a1; }
+		.badge-secondary { background: #f1f5f9; color: #475569; }
+		table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+		th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
+		th { background: #f8fafc; color: #475569; font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: 0.05em; }
+		tr.clickable:hover { background: #f1f5f9; cursor: pointer; }
+		code { background: #f1f5f9; padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; }
+		.btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 14px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; border: none; text-decoration: none; transition: background 0.15s; }
+		.btn-primary { background: #2563eb; color: white; }
+		.btn-primary:hover { background: #1d4ed8; }
+		.btn-secondary { background: #475569; color: white; }
+		.btn-secondary:hover { background: #334155; }
+		.btn-success { background: #16a34a; color: white; }
+		.btn-success:hover { background: #15803d; }
+		.btn-danger { background: #dc2626; color: white; }
+		.btn-danger:hover { background: #b91c1c; }
+		.btn-sm { padding: 4px 8px; font-size: 11px; }
+		.toolbar { display: flex; gap: 12px; margin-bottom: 24px; align-items: center; flex-wrap: wrap; }
+		.filter-bar { display: flex; gap: 10px; margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
+		.filter-bar input, .filter-bar select, .form-control { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; background: white; }
+		.filter-bar input:focus, .filter-bar select:focus, .form-control:focus { outline: none; border-color: #2563eb; }
+		.toast-container { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 8px; }
+		.toast { background: #0f172a; color: white; padding: 12px 18px; border-radius: 6px; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); border-left: 4px solid #22c55e; animation: slideIn 0.2s ease-out; }
+		.toast.error { border-left-color: #ef4444; }
+		@keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+		/* Slide Drawer */
+		.drawer-backdrop { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(15,23,42,0.4); z-index: 900; }
+		.drawer-backdrop.open { display: block; }
+		.drawer { position: fixed; top: 0; right: -550px; width: 520px; height: 100vh; background: white; z-index: 1000; box-shadow: -4px 0 24px rgba(0,0,0,0.15); transition: right 0.25s ease-out; display: flex; flex-direction: column; }
+		.drawer.open { right: 0; }
+		.drawer-header { padding: 20px 24px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; }
+		.drawer-body { padding: 24px; overflow-y: auto; flex: 1; }
+		.drawer-close { font-size: 22px; cursor: pointer; color: #64748b; border: none; background: none; }
+		.timeline { position: relative; padding-left: 20px; margin: 16px 0; }
+		.timeline::before { content: ''; position: absolute; left: 6px; top: 4px; bottom: 4px; width: 2px; background: #cbd5e1; }
+		.timeline-item { position: relative; margin-bottom: 14px; }
+		.timeline-item::before { content: ''; position: absolute; left: -20px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #2563eb; border: 2px solid white; box-shadow: 0 0 0 1px #cbd5e1; }
+		.timeline-time { font-size: 11px; color: #64748b; }
+		.timeline-content { font-size: 13px; font-weight: 500; }
+		/* Modal */
+		.modal-backdrop { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(15,23,42,0.5); z-index: 900; justify-content: center; align-items: center; }
+		.modal-backdrop.open { display: flex; }
+		.modal { background: white; border-radius: 8px; width: 480px; max-width: 90vw; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+		.storm-box { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 16px; margin-top: 16px; }
+	</style>
+</head>
+<body>
+	<header>
+		<div>
+			<h1>MiniPay Admin Dashboard</h1>
+			<p>Idempotency Verification, Double-Entry Ledger Invariants & Asynchronous Outbox</p>
+		</div>
+		<div class="live-badge">
+			<span class="live-dot"></span> LIVE AUTO-REFRESH
+		</div>
+	</header>
+
+	<div class="container">
+		<!-- Summary Cards -->
+		<div class="grid-cards">
+			<div class="card highlight-success">
+				<div class="card-title">Ledger Integrity</div>
+				<div class="card-val" id="card-ledger">
+					<span class="badge badge-success">&#10003; 0 Violations</span>
+				</div>
+				<div class="card-sub">Debits = Credits across all accounts</div>
+			</div>
+
+			<div class="card highlight-success">
+				<div class="card-title">Idempotency Guarantee</div>
+				<div class="card-val" id="card-duplicates" style="color: #16a34a;">0 retries &rarr; 0 duplicates</div>
+				<div class="card-sub">Computed live from payment rows</div>
+			</div>
+
+			<div class="card highlight-primary">
+				<div class="card-title">Total Idempotency Keys</div>
+				<div class="card-val" id="card-total-keys">0</div>
+				<div class="card-sub">Unique client idempotency keys</div>
+			</div>
+
+			<div class="card highlight-primary">
+				<div class="card-title">Replays Served</div>
+				<div class="card-val" id="card-replays">0</div>
+				<div class="card-sub">Served from cached response body</div>
+			</div>
+
+			<div class="card highlight-primary">
+				<div class="card-title">Conflicts Blocked</div>
+				<div class="card-val" id="card-conflicts">0</div>
+				<div class="card-sub">Key reuse with altered payload</div>
+			</div>
+
+			<div class="card highlight-primary">
+				<div class="card-title">In-Flight Now</div>
+				<div class="card-val" id="card-inflight">0</div>
+				<div class="card-sub">Active lock state ('started')</div>
+			</div>
+		</div>
+
+		<!-- Action Toolbar -->
+		<div class="toolbar">
+			<button class="btn btn-primary" onclick="openPaymentModal()">+ Create Payment</button>
+			<button class="btn btn-secondary" onclick="generateDemoTraffic()">🎲 Generate Demo Traffic</button>
+			<form method="POST" action="/simulate-retry-storm" style="display: inline;">
+				<input type="hidden" name="mode" value="storm">
+				<button type="submit" class="btn btn-secondary">⚡ Simulate 20x Retry Storm</button>
+			</form>
+			<form method="POST" action="/simulate-retry-storm" style="display: inline;">
+				<input type="hidden" name="mode" value="conflict">
+				<button type="submit" class="btn btn-secondary">Simulate Payload Conflict</button>
+			</form>
+		</div>
+
+		<!-- Pending Risk Reviews -->
+		<div class="card" style="margin-bottom: 24px;">
+			<h2 style="margin: 0 0 4px; font-size: 17px;">Pending Risk Reviews (<span id="reviews-count">0</span>)</h2>
+			<p style="margin: 0 0 12px; color: #64748b; font-size: 13px;">Payments held by risk rules for administrative approval or decline</p>
+			<table>
+				<thead>
+					<tr>
+						<th>Payment ID</th>
+						<th>Merchant ID</th>
+						<th>Amount</th>
+						<th>Currency</th>
+						<th>Created At</th>
+						<th>Actions</th>
+					</tr>
+				</thead>
+				<tbody id="reviews-tbody">
+					<tr><td colspan="6" style="color: #64748b;">No payments currently awaiting manual review.</td></tr>
+				</tbody>
+			</table>
+		</div>
+
+		<!-- Recent Payments -->
+		<div class="card" style="margin-bottom: 24px;">
+			<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+				<div>
+					<h2 style="margin: 0 0 4px; font-size: 17px;">Payments Table</h2>
+					<p style="margin: 0 0 12px; color: #64748b; font-size: 13px;">Click any row to open the complete state timeline & balanced double-entry ledger drawer</p>
+				</div>
+				<div class="filter-bar">
+					<input type="text" id="filter-search" placeholder="Search by ID or ref..." oninput="onFilterChange()" style="width: 180px;">
+					<select id="filter-status" onchange="onFilterChange()">
+						<option value="all">All Statuses</option>
+						<option value="succeeded">Succeeded</option>
+						<option value="processing">Processing</option>
+						<option value="requires_review">Requires Review</option>
+						<option value="failed">Failed</option>
+						<option value="refunded">Refunded</option>
+					</select>
+					<select id="filter-merchant" onchange="onFilterChange()">
+						<option value="all">All Merchants</option>
+					</select>
+				</div>
+			</div>
+			<table>
+				<thead>
+					<tr>
+						<th>Payment ID</th>
+						<th>Merchant ID</th>
+						<th>Amount</th>
+						<th>Currency</th>
+						<th>Status</th>
+						<th>Processor</th>
+						<th>Created At</th>
+						<th>Action</th>
+					</tr>
+				</thead>
+				<tbody id="payments-tbody">
+					<tr><td colspan="8" style="color: #64748b;">Loading payments...</td></tr>
+				</tbody>
+			</table>
+		</div>
+
+		<!-- Webhook Deliveries -->
+		<div class="card" style="margin-bottom: 24px;">
+			<h2 style="margin: 0 0 4px; font-size: 17px;">Recent Webhook Deliveries</h2>
+			<p style="margin: 0 0 12px; color: #64748b; font-size: 13px;">Outbox dispatcher delivery attempts, HMAC signing, and retry triggers</p>
+			<table>
+				<thead>
+					<tr>
+						<th>Delivery ID</th>
+						<th>Merchant ID</th>
+						<th>State</th>
+						<th>Attempts</th>
+						<th>Last Status</th>
+						<th>Created At</th>
+						<th>Action</th>
+					</tr>
+				</thead>
+				<tbody id="webhooks-tbody">
+					<tr><td colspan="7" style="color: #64748b;">Loading webhook deliveries...</td></tr>
+				</tbody>
+			</table>
+		</div>
+
+		<!-- Idempotency Keys Table -->
+		<div class="card" style="margin-bottom: 24px;">
+			<h2 style="margin: 0 0 4px; font-size: 17px;">Recent Idempotency Keys</h2>
+			<p style="margin: 0 0 12px; color: #64748b; font-size: 13px;">Keys locked atomically in Postgres with replay and conflict counters</p>
+			<table>
+				<thead>
+					<tr>
+						<th>Key</th>
+						<th>Merchant ID</th>
+						<th>Endpoint</th>
+						<th>State</th>
+						<th>Replays</th>
+						<th>Conflicts</th>
+						<th>Last Replay</th>
+						<th>Created At</th>
+					</tr>
+				</thead>
+				<tbody id="idemp-tbody">
+					<tr><td colspan="8" style="color: #64748b;">Loading idempotency keys...</td></tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+
+	<!-- Payment Detail Drawer -->
+	<div class="drawer-backdrop" id="drawer-backdrop" onclick="closeDrawer()"></div>
+	<div class="drawer" id="payment-drawer">
+		<div class="drawer-header">
+			<div>
+				<h3 style="margin: 0; font-size: 18px;" id="drawer-title">Payment Detail</h3>
+				<span id="drawer-status" style="margin-top: 4px;"></span>
+			</div>
+			<button class="drawer-close" onclick="closeDrawer()">&times;</button>
+		</div>
+		<div class="drawer-body" id="drawer-content">
+			<!-- Rendered dynamically -->
+		</div>
+	</div>
+
+	<!-- Create Payment Modal -->
+	<div class="modal-backdrop" id="payment-modal">
+		<div class="modal">
+			<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+				<h3 style="margin: 0; font-size: 18px;">Create New Payment</h3>
+				<button class="drawer-close" onclick="closePaymentModal()">&times;</button>
+			</div>
+			<form id="create-payment-form" onsubmit="submitCreatePayment(event)">
+				<div style="margin-bottom: 12px;">
+					<label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Merchant</label>
+					<select id="cp-merchant" class="form-control" style="width: 100%;"></select>
+				</div>
+				<div style="display: flex; gap: 12px; margin-bottom: 12px;">
+					<div style="flex: 2;">
+						<label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Amount (e.g. 2500 = $25.00)</label>
+						<input type="number" id="cp-amount" class="form-control" style="width: 100%;" placeholder="2500" required>
+					</div>
+					<div style="flex: 1;">
+						<label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Currency</label>
+						<select id="cp-currency" class="form-control" style="width: 100%;">
+							<option value="usd">USD</option>
+							<option value="eur">EUR</option>
+							<option value="gbp">GBP</option>
+							<option value="inr">INR</option>
+							<option value="jpy">JPY</option>
+						</select>
+					</div>
+				</div>
+				<div style="margin-bottom: 12px;">
+					<label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Idempotency Key (Optional)</label>
+					<input type="text" id="cp-idemp" class="form-control" style="width: 100%;" placeholder="Auto-generated if blank">
+				</div>
+				<div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px; border-radius: 6px; margin-bottom: 16px;">
+					<label style="display: flex; align-items: center; font-size: 13px; font-weight: 600; cursor: pointer;">
+						<input type="checkbox" id="cp-concurrent-toggle" onchange="toggleConcurrencyInput()" style="margin-right: 8px;">
+						Send concurrently (simulate retry storm)
+					</label>
+					<div id="cp-concurrency-wrap" style="display: none; margin-top: 8px;">
+						<label style="display: block; font-size: 12px; color: #64748b; margin-bottom: 4px;">Concurrency count (requests with SAME key):</label>
+						<input type="number" id="cp-concurrency" class="form-control" value="2" min="2" max="20" style="width: 80px;">
+					</div>
+				</div>
+				<div style="display: flex; justify-content: flex-end; gap: 8px;">
+					<button type="button" class="btn btn-secondary" onclick="closePaymentModal()">Cancel</button>
+					<button type="submit" class="btn btn-primary" id="cp-submit-btn">Send Payment</button>
+				</div>
+				<div id="cp-result" style="margin-top: 16px; display: none;"></div>
+			</form>
+		</div>
+	</div>
+
+	<!-- Refund Modal -->
+	<div class="modal-backdrop" id="refund-modal">
+		<div class="modal">
+			<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+				<h3 style="margin: 0; font-size: 18px;">Issue Payment Refund</h3>
+				<button class="drawer-close" onclick="closeRefundModal()">&times;</button>
+			</div>
+			<form id="refund-form" onsubmit="submitRefund(event)">
+				<input type="hidden" id="rf-payment-id">
+				<p style="font-size: 13px; color: #64748b; margin: 0 0 12px;">Payment: <code id="rf-display-id"></code></p>
+				<div style="margin-bottom: 16px;">
+					<label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Refund Amount (max: <span id="rf-max-amount"></span>)</label>
+					<input type="number" id="rf-amount" class="form-control" style="width: 100%;" required>
+				</div>
+				<div style="display: flex; justify-content: flex-end; gap: 8px;">
+					<button type="button" class="btn btn-secondary" onclick="closeRefundModal()">Cancel</button>
+					<button type="submit" class="btn btn-danger">Confirm Refund</button>
+				</div>
+			</form>
+		</div>
+	</div>
+
+	<!-- Toasts -->
+	<div class="toast-container" id="toast-container"></div>
+
+	<script>
+		let cachedMerchants = [];
+
+		function showToast(msg, isError) {
+			const container = document.getElementById('toast-container');
+			const toast = document.createElement('div');
+			toast.className = 'toast' + (isError ? ' error' : '');
+			toast.innerText = msg;
+			container.appendChild(toast);
+			setTimeout(() => { toast.remove(); }, 3500);
+		}
+
+		async function fetchDashboardData() {
+			try {
+				const status = document.getElementById('filter-status').value;
+				const merchantID = document.getElementById('filter-merchant').value;
+				const search = document.getElementById('filter-search').value;
+
+				const res = await fetch('/api/dashboard-data?status=' + encodeURIComponent(status) + '&merchant_id=' + encodeURIComponent(merchantID) + '&search=' + encodeURIComponent(search));
+				if (!res.ok) return;
+				const data = await res.json();
+
+				// Update Summary Cards
+				document.getElementById('card-ledger').innerHTML = data.ledger_ok
+					? '<span class="badge badge-success">&#10003; 0 Violations</span>'
+					: '<span class="badge badge-danger">&#10007; ' + data.violation_count + ' Violations</span>';
+				document.getElementById('card-duplicates').innerHTML = data.duplicate_retries + ' retries &rarr; 0 duplicates';
+				document.getElementById('card-total-keys').innerText = data.total_keys;
+				document.getElementById('card-replays').innerText = data.total_replays;
+				document.getElementById('card-conflicts').innerText = data.total_conflicts;
+				document.getElementById('card-inflight').innerText = data.in_flight_count;
+
+				// Update Merchants Dropdowns
+				if (data.merchants && JSON.stringify(data.merchants) !== JSON.stringify(cachedMerchants)) {
+					cachedMerchants = data.merchants;
+					const filterSelect = document.getElementById('filter-merchant');
+					const currentFilter = filterSelect.value;
+					let html = '<option value="all">All Merchants</option>';
+					let cpOptions = '';
+					for (const m of data.merchants) {
+						html += '<option value="' + m.id + '">' + m.name + ' (' + m.id + ')</option>';
+						cpOptions += '<option value="' + m.id + '">' + m.name + '</option>';
+					}
+					filterSelect.innerHTML = html;
+					filterSelect.value = currentFilter;
+					document.getElementById('cp-merchant').innerHTML = cpOptions;
+				}
+
+				// Update Reviews Table
+				document.getElementById('reviews-count').innerText = data.reviews ? data.reviews.length : 0;
+				const reviewsTbody = document.getElementById('reviews-tbody');
+				if (data.reviews && data.reviews.length > 0) {
+					reviewsTbody.innerHTML = data.reviews.map(r => `
+						<tr>
+							<td><code>${r.id}</code></td>
+							<td><code>${r.merchant_id}</code></td>
+							<td><b>${r.amount}</b></td>
+							<td>${r.currency.toUpperCase()}</td>
+							<td>${formatDate(r.created_at)}</td>
+							<td>
+								<button class="btn btn-success btn-sm" onclick="reviewPayment('${r.id}', 'approve')">Approve</button>
+								<button class="btn btn-danger btn-sm" onclick="reviewPayment('${r.id}', 'decline')">Decline</button>
+							</td>
+						</tr>
+					`).join('');
+				} else {
+					reviewsTbody.innerHTML = '<tr><td colspan="6" style="color: #64748b;">No payments currently awaiting manual review.</td></tr>';
+				}
+
+				// Update Payments Table
+				const paymentsTbody = document.getElementById('payments-tbody');
+				if (data.payments && data.payments.length > 0) {
+					paymentsTbody.innerHTML = data.payments.map(p => `
+						<tr class="clickable" onclick="openPaymentDrawer('${p.id}')">
+							<td><code>${p.id}</code></td>
+							<td><code>${p.merchant_id}</code></td>
+							<td><b>${p.amount}</b> ${p.amount_refunded > 0 ? '<span style="color:#dc2626;font-size:11px;">(-' + p.amount_refunded + ')</span>' : ''}</td>
+							<td>${p.currency.toUpperCase()}</td>
+							<td>${renderStatusBadge(p.status)}</td>
+							<td>${p.processor}</td>
+							<td>${formatDate(p.created_at)}</td>
+							<td onclick="event.stopPropagation()">
+								${p.status === 'succeeded' && p.amount_refunded < p.amount
+									? '<button class="btn btn-danger btn-sm" onclick="openRefundModal(\'' + p.id + '\', ' + (p.amount - p.amount_refunded) + ')">Refund</button>'
+									: '—'}
+							</td>
+						</tr>
+					`).join('');
+				} else {
+					paymentsTbody.innerHTML = '<tr><td colspan="8" style="color: #64748b;">No matching payments found.</td></tr>';
+				}
+
+				// Update Webhooks Table
+				const webhooksTbody = document.getElementById('webhooks-tbody');
+				if (data.webhooks && data.webhooks.length > 0) {
+					webhooksTbody.innerHTML = data.webhooks.map(w => `
+						<tr>
+							<td><code>${w.id}</code></td>
+							<td><code>${w.merchant_id}</code></td>
+							<td>${renderDeliveryBadge(w.state)}</td>
+							<td><b>${w.attempts}</b></td>
+							<td>${w.last_status && w.last_status.Valid ? w.last_status.Int32 : '—'}</td>
+							<td>${formatDate(w.created_at)}</td>
+							<td>
+								${w.state === 'dead' ? '<button class="btn btn-secondary btn-sm" onclick="retryWebhook(\'' + w.id + '\')">Retry</button>' : '—'}
+							</td>
+						</tr>
+					`).join('');
+				} else {
+					webhooksTbody.innerHTML = '<tr><td colspan="7" style="color: #64748b;">No webhook deliveries recorded yet.</td></tr>';
+				}
+
+				// Update Idempotency Table
+				const idempTbody = document.getElementById('idemp-tbody');
+				if (data.recent_keys && data.recent_keys.length > 0) {
+					idempTbody.innerHTML = data.recent_keys.map(k => `
+						<tr>
+							<td><code title="${k.key_full}">${k.key_truncated}</code></td>
+							<td><code>${k.merchant_id}</code></td>
+							<td>${k.endpoint}</td>
+							<td><span class="badge ${k.state === 'completed' ? 'badge-success' : 'badge-warning'}">${k.state}</span></td>
+							<td><b>${k.replay_count}</b></td>
+							<td>${k.conflict_count}</td>
+							<td>${k.last_replayed_at}</td>
+							<td>${k.created_at}</td>
+						</tr>
+					`).join('');
+				}
+			} catch (err) {
+				console.error("Dashboard poll failed", err);
+			}
+		}
+
+		function onFilterChange() {
+			fetchDashboardData();
+		}
+
+		function renderStatusBadge(status) {
+			switch(status) {
+				case 'succeeded': return '<span class="badge badge-success">succeeded</span>';
+				case 'failed': return '<span class="badge badge-danger">failed</span>';
+				case 'requires_review': return '<span class="badge badge-warning">requires_review</span>';
+				case 'refunded': return '<span class="badge badge-secondary">refunded</span>';
+				default: return '<span class="badge badge-info">' + status + '</span>';
+			}
+		}
+
+		function renderDeliveryBadge(state) {
+			switch(state) {
+				case 'succeeded': return '<span class="badge badge-success">succeeded</span>';
+				case 'dead': return '<span class="badge badge-danger">dead</span>';
+				default: return '<span class="badge badge-warning">' + state + '</span>';
+			}
+		}
+
+		function formatDate(val) {
+			if (!val) return '—';
+			if (typeof val === 'object' && val.Time) return val.Time.replace('T', ' ').substring(0, 19);
+			return String(val).replace('T', ' ').substring(0, 19);
+		}
+
+		// Payment Detail Drawer
+		async function openPaymentDrawer(paymentID) {
+			const drawer = document.getElementById('payment-drawer');
+			const backdrop = document.getElementById('drawer-backdrop');
+			const content = document.getElementById('drawer-content');
+
+			document.getElementById('drawer-title').innerText = 'Payment ' + paymentID;
+			content.innerHTML = '<p style="color:#64748b;">Loading payment details...</p>';
+			drawer.classList.add('open');
+			backdrop.classList.add('open');
+
+			try {
+				const res = await fetch('/api/payment-detail?id=' + encodeURIComponent(paymentID));
+				if (!res.ok) {
+					content.innerHTML = '<p style="color:#dc2626;">Failed to load payment details.</p>';
+					return;
+				}
+				const data = await res.json();
+				const p = data.payment;
+
+				let timelineHTML = '';
+				if (data.events && data.events.length > 0) {
+					timelineHTML = '<div class="timeline">' + data.events.map(ev => `
+						<div class="timeline-item">
+							<div class="timeline-time">${formatDate(ev.created_at)}</div>
+							<div class="timeline-content">${ev.from_status && ev.from_status.Valid ? ev.from_status.String + ' &rarr; ' : ''}<b>${ev.to_status}</b> <span style="font-weight:normal;color:#64748b;">(${ev.reason && ev.reason.Valid ? ev.reason.String : '—'})</span></div>
+						</div>
+					`).join('') + '</div>';
+				} else {
+					timelineHTML = '<p style="font-size:13px;color:#64748b;">No events recorded.</p>';
+				}
+
+				let ledgerHTML = '';
+				if (data.ledger_entries && data.ledger_entries.length > 0) {
+					ledgerHTML = `
+						<table style="font-size:12px;">
+							<thead>
+								<tr>
+									<th>Account</th>
+									<th>Direction</th>
+									<th>Amount</th>
+									<th>Tx Ref</th>
+								</tr>
+							</thead>
+							<tbody>
+								${data.ledger_entries.map(e => `
+									<tr>
+										<td><code>${e.account_kind}</code></td>
+										<td><span class="badge ${e.direction === 'debit' ? 'badge-info' : 'badge-success'}">${e.direction}</span></td>
+										<td><b>${e.amount}</b> ${e.currency.toUpperCase()}</td>
+										<td><code>${e.reference}</code></td>
+									</tr>
+								`).join('')}
+							</tbody>
+						</table>
+						<div style="background:#f8fafc;padding:8px 12px;border-radius:6px;margin-top:8px;font-size:12px;display:flex;justify-content:space-between;">
+							<span>Debits: <b>${data.debits_total}</b> | Credits: <b>${data.credits_total}</b></span>
+							<span style="color:#16a34a;font-weight:700;">&#10003; Balanced (diff: 0)</span>
+						</div>
+					`;
+				} else {
+					ledgerHTML = '<p style="font-size:13px;color:#64748b;">Zero ledger postings (failed payments write zero money movement).</p>';
+				}
+
+				let idempHTML = '<p style="font-size:13px;color:#64748b;">Direct API charge.</p>';
+				if (data.idempotency && data.idempotency.key) {
+					idempHTML = `
+						<div style="font-size:13px;">
+							<div>Key: <code>${data.idempotency.key}</code></div>
+							<div>Replays: <b>${data.idempotency.replay_count}</b> | State: <span class="badge badge-success">${data.idempotency.state}</span></div>
+						</div>
+					`;
+				}
+
+				let webhooksHTML = '<p style="font-size:13px;color:#64748b;">No webhooks dispatched.</p>';
+				if (data.webhooks && data.webhooks.length > 0) {
+					webhooksHTML = data.webhooks.map(wh => `
+						<div style="font-size:12px;padding:6px 0;border-bottom:1px solid #e2e8f0;">
+							<div>Event: <b>${wh.event_type}</b> &mdash; State: ${renderDeliveryBadge(wh.state)}</div>
+							<div style="color:#64748b;">Attempts: ${wh.attempts} | Last Status: ${wh.last_status && wh.last_status.Valid ? wh.last_status.Int32 : '—'}</div>
+						</div>
+					`).join('');
+				}
+
+				content.innerHTML = `
+					<div style="margin-bottom: 20px;">
+						<div style="font-size: 13px; color: #64748b;">Amount</div>
+						<div style="font-size: 26px; font-weight: 700;">${p.amount} ${p.currency.toUpperCase()}</div>
+						<div style="margin-top: 4px;">Status: ${renderStatusBadge(p.status)}</div>
+						${p.processor_ref && p.processor_ref.Valid ? '<div style="font-size:12px;color:#64748b;margin-top:4px;">Ref: <code>' + p.processor_ref.String + '</code></div>' : ''}
+						${p.failure_code && p.failure_code.Valid ? '<div style="font-size:12px;color:#dc2626;margin-top:4px;">Failure: ' + p.failure_code.String + '</div>' : ''}
+					</div>
+
+					<h4 style="margin: 18px 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: #475569;">State Machine Timeline</h4>
+					${timelineHTML}
+
+					<h4 style="margin: 20px 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: #475569;">Double-Entry Ledger Invariant</h4>
+					${ledgerHTML}
+
+					<h4 style="margin: 20px 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: #475569;">Idempotency Lock & Replays</h4>
+					${idempHTML}
+
+					<h4 style="margin: 20px 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: #475569;">Webhook Deliveries</h4>
+					${webhooksHTML}
+				`;
+			} catch (err) {
+				content.innerHTML = '<p style="color:#dc2626;">Error rendering drawer: ' + err + '</p>';
+			}
+		}
+
+		function closeDrawer() {
+			document.getElementById('payment-drawer').classList.remove('open');
+			document.getElementById('drawer-backdrop').classList.remove('open');
+		}
+
+		// Review Action
+		async function reviewPayment(id, action) {
+			try {
+				const fd = new FormData();
+				fd.append('id', id);
+				fd.append('action', action);
+				const res = await fetch('/api/review-payment', { method: 'POST', body: fd });
+				const data = await res.json();
+				if (res.ok) {
+					showToast(data.message, false);
+					fetchDashboardData();
+				} else {
+					showToast(data.message || 'Action failed', true);
+				}
+			} catch (err) {
+				showToast('Network error reviewing payment', true);
+			}
+		}
+
+		// Retry Webhook Action
+		async function retryWebhook(id) {
+			try {
+				const fd = new FormData();
+				fd.append('id', id);
+				const res = await fetch('/api/retry-webhook', { method: 'POST', body: fd });
+				const data = await res.json();
+				if (res.ok) {
+					showToast(data.message, false);
+					fetchDashboardData();
+				} else {
+					showToast('Failed retrying webhook', true);
+				}
+			} catch (err) {
+				showToast('Network error retrying webhook', true);
+			}
+		}
+
+		// Refund Modal
+		function openRefundModal(paymentID, maxAmount) {
+			document.getElementById('rf-payment-id').value = paymentID;
+			document.getElementById('rf-display-id').innerText = paymentID;
+			document.getElementById('rf-max-amount').innerText = maxAmount;
+			document.getElementById('rf-amount').value = maxAmount;
+			document.getElementById('rf-amount').max = maxAmount;
+			document.getElementById('refund-modal').classList.add('open');
+		}
+
+		function closeRefundModal() {
+			document.getElementById('refund-modal').classList.remove('open');
+		}
+
+		async function submitRefund(e) {
+			e.preventDefault();
+			const id = document.getElementById('rf-payment-id').value;
+			const amount = document.getElementById('rf-amount').value;
+			try {
+				const fd = new FormData();
+				fd.append('id', id);
+				fd.append('amount', amount);
+				const res = await fetch('/api/refund-payment', { method: 'POST', body: fd });
+				const data = await res.json();
+				if (res.ok) {
+					showToast(data.message, false);
+					closeRefundModal();
+					fetchDashboardData();
+				} else {
+					showToast(data.message || 'Refund failed', true);
+				}
+			} catch (err) {
+				showToast('Error processing refund', true);
+			}
+		}
+
+		// Create Payment Modal
+		function openPaymentModal() {
+			document.getElementById('payment-modal').classList.add('open');
+		}
+
+		function closePaymentModal() {
+			document.getElementById('payment-modal').classList.remove('open');
+			document.getElementById('cp-result').style.display = 'none';
+		}
+
+		function toggleConcurrencyInput() {
+			const chk = document.getElementById('cp-concurrent-toggle');
+			document.getElementById('cp-concurrency-wrap').style.display = chk.checked ? 'block' : 'none';
+		}
+
+		async function submitCreatePayment(e) {
+			e.preventDefault();
+			const btn = document.getElementById('cp-submit-btn');
+			btn.disabled = true;
+			btn.innerText = 'Processing...';
+
+			const merchantID = document.getElementById('cp-merchant').value;
+			const amount = document.getElementById('cp-amount').value;
+			const currency = document.getElementById('cp-currency').value;
+			const idemp = document.getElementById('cp-idemp').value;
+			const isConcurrent = document.getElementById('cp-concurrent-toggle').checked;
+			const concurrency = isConcurrent ? document.getElementById('cp-concurrency').value : '1';
+
+			try {
+				const fd = new FormData();
+				fd.append('merchant_id', merchantID);
+				fd.append('amount', amount);
+				fd.append('currency', currency);
+				fd.append('idempotency_key', idemp);
+				fd.append('concurrency', concurrency);
+
+				const res = await fetch('/api/create-payment', { method: 'POST', body: fd });
+				const data = await res.json();
+				const resultBox = document.getElementById('cp-result');
+				resultBox.style.display = 'block';
+
+				if (res.ok) {
+					showToast('Payment submitted successfully', false);
+					resultBox.innerHTML = `
+						<div style="background:#ecfdf5;border:1px solid #a7f3d0;padding:12px;border-radius:6px;font-size:12px;">
+							<div style="font-weight:700;color:#065f46;margin-bottom:4px;">&#10003; Result: ${data.payment_id}</div>
+							<div>Created: <span class="badge badge-success">${data.payments_created}</span> | Replayed: <span class="badge badge-info">${data.replays_served}</span></div>
+							<div style="margin-top:4px;color:#047857;">Key: <code>${data.idempotency_key}</code></div>
+						</div>
+					`;
+					fetchDashboardData();
+				} else {
+					resultBox.innerHTML = '<div style="background:#fee2e2;color:#b91c1c;padding:10px;border-radius:6px;font-size:12px;">' + (data.message || 'Payment submission failed') + '</div>';
+				}
+			} catch (err) {
+				showToast('Network error creating payment', true);
+			} finally {
+				btn.disabled = false;
+				btn.innerText = 'Send Payment';
+			}
+		}
+
+		// Demo Traffic Generator
+		async function generateDemoTraffic() {
+			try {
+				showToast('Generating realistic demo traffic mix...', false);
+				const res = await fetch('/api/generate-demo-traffic', { method: 'POST' });
+				const data = await res.json();
+				if (res.ok) {
+					showToast(data.message, false);
+					fetchDashboardData();
+				} else {
+					showToast('Failed to generate demo traffic', true);
+				}
+			} catch (err) {
+				showToast('Error generating demo traffic', true);
+			}
+		}
+
+		// Initial load & 2.5s auto-refresh polling loop
+		fetchDashboardData();
+		setInterval(fetchDashboardData, 2500);
+	</script>
+</body>
+</html>

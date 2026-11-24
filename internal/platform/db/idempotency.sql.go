@@ -70,6 +70,33 @@ func (q *Queries) GetIdempotencyKey(ctx context.Context, arg GetIdempotencyKeyPa
 	return i, err
 }
 
+const getIdempotencyKeyByPaymentID = `-- name: GetIdempotencyKeyByPaymentID :one
+SELECT merchant_id, key, request_hash, state, response_status, response_body, locked_at, created_at, expires_at, endpoint, replay_count, last_replayed_at, conflict_count FROM idempotency_keys
+WHERE (response_body->>'id')::text = $1::text
+LIMIT 1
+`
+
+func (q *Queries) GetIdempotencyKeyByPaymentID(ctx context.Context, dollar_1 string) (IdempotencyKeys, error) {
+	row := q.db.QueryRow(ctx, getIdempotencyKeyByPaymentID, dollar_1)
+	var i IdempotencyKeys
+	err := row.Scan(
+		&i.MerchantID,
+		&i.Key,
+		&i.RequestHash,
+		&i.State,
+		&i.ResponseStatus,
+		&i.ResponseBody,
+		&i.LockedAt,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.Endpoint,
+		&i.ReplayCount,
+		&i.LastReplayedAt,
+		&i.ConflictCount,
+	)
+	return i, err
+}
+
 const getIdempotencyStats = `-- name: GetIdempotencyStats :one
 SELECT
     COUNT(*)::bigint AS total_keys,
