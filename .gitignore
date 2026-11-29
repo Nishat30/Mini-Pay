@@ -29,6 +29,7 @@ Thumbs.db
 /bin/
 .gocache/
 .gotmp/
+.lintcache/
 
 # Temporary make binary (not part of the project)
 /make.exe

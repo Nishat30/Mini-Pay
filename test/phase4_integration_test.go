@@ -235,7 +235,18 @@ func TestRiskEngineAmountCapAndReviews(t *testing.T) {
 
 func TestPrometheusMetricsScrape(t *testing.T) {
 	devPolicy := webhooks.SecurityPolicy{AllowPrivate: true, AllowInsecure: true}
-	_, _, _, _, ts := setupPhase2Environment(t, devPolicy)
+	_, _, _, apiKey, ts := setupPhase2Environment(t, devPolicy)
+
+	// Make a payment request first to ensure labelled metrics (http_requests_total, payments_total) are observed
+	payKey := fmt.Sprintf("metric-scrape-%d", time.Now().UnixNano())
+	req, _ := http.NewRequest("POST", ts.URL+"/v1/payments", bytes.NewReader([]byte(`{"amount":1000,"currency":"usd"}`)))
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Idempotency-Key", payKey)
+	respInit, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("failed to make payment request: %v", err)
+	}
+	respInit.Body.Close()
 
 	// Scrape /metrics
 	resp, err := http.Get(ts.URL + "/metrics")

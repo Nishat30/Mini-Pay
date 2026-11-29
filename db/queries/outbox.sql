@@ -34,6 +34,11 @@ UPDATE outbox_events
 SET processed_at = now()
 WHERE id = $1;
 
+-- name: MarkOutboxProcessedByAggregate :exec
+UPDATE outbox_events
+SET processed_at = now()
+WHERE aggregate_id = $1 AND processed_at IS NULL;
+
 -- name: ScheduleOutboxRetry :exec
 UPDATE outbox_events
 SET available_at = $2

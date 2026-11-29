@@ -38,3 +38,26 @@ SET state = $2,
     last_status = $4,
     last_error = $5
 WHERE id = $1;
+
+-- name: ListRecentWebhookDeliveries :many
+SELECT * FROM webhook_deliveries
+ORDER BY created_at DESC
+LIMIT $1;
+
+-- name: ListWebhookDeliveriesForPayment :many
+SELECT d.*, e.type as event_type
+FROM webhook_deliveries d
+JOIN outbox_events e ON d.event_id = e.id
+WHERE e.aggregate_id = $1
+ORDER BY d.created_at DESC;
+
+-- name: RetryWebhookDelivery :one
+UPDATE webhook_deliveries
+SET state = 'pending',
+    attempts = 0,
+    next_attempt_at = now(),
+    last_error = NULL
+WHERE id = $1
+RETURNING *;
+
+

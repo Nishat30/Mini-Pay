@@ -42,3 +42,12 @@ SELECT e.id, e.transaction_id, e.currency AS entry_currency, a.currency AS accou
 FROM ledger_entries e
 JOIN ledger_accounts a ON e.account_id = a.id
 WHERE e.currency <> a.currency;
+
+-- name: ListLedgerEntriesForPayment :many
+SELECT e.id, e.transaction_id, e.account_id, e.direction, e.amount, e.currency, a.kind as account_kind, t.kind as transaction_kind, t.reference, t.created_at
+FROM ledger_entries e
+JOIN ledger_transactions t ON e.transaction_id = t.id
+JOIN ledger_accounts a ON e.account_id = a.id
+WHERE t.payment_id = $1
+ORDER BY e.id ASC;
+
