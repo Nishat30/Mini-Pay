@@ -36,3 +36,8 @@ Thumbs.db
 
 # Vendor (we use Go modules)
 /vendor/
+
+# Frontend (Node / Vite)
+node_modules/
+web/dist/
+web/.env
