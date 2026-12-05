@@ -10,7 +10,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -36,9 +35,6 @@ import (
 	"github.com/minipay/minipay/internal/processor"
 	"github.com/minipay/minipay/internal/webhooks"
 )
-
-//go:embed dashboard.html
-var dashboardHTML string
 
 func runAdmin(cfg *platform.Config, logger *slog.Logger, args []string) error {
 	if len(args) == 0 {
@@ -1506,13 +1502,17 @@ func runAdmin(cfg *platform.Config, logger *slog.Logger, args []string) error {
 			http.Redirect(w, r, "/#storm-results", http.StatusSeeOther)
 		})
 
-		// Main HTML Dashboard View
+		// Admin API Root Status
 		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 			if !requireAuth(w, r) {
 				return
 			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write([]byte(dashboardHTML))
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"service":  "minipay-admin",
+				"status":   "ok",
+				"frontend": "http://localhost:5173",
+			})
 		})
 
 		corsHandler := func(next http.Handler) http.Handler {
