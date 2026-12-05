@@ -10,11 +10,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -35,9 +35,6 @@ import (
 	"github.com/minipay/minipay/internal/processor"
 	"github.com/minipay/minipay/internal/webhooks"
 )
-
-//go:embed dashboard.html
-var dashboardHTML string
 
 func runAdmin(cfg *platform.Config, logger *slog.Logger, args []string) error {
 	if len(args) == 0 {
@@ -351,6 +348,404 @@ func runAdmin(cfg *platform.Config, logger *slog.Logger, args []string) error {
 			return true
 		}
 
+		// Verify admin credentials for SPA login
+		mux.HandleFunc("GET /api/auth/verify", func(w http.ResponseWriter, r *http.Request) {
+			if !requireAuth(w, r) {
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"authenticated": true,
+				"username":      *user,
+				"environment":   "test_mode",
+				"processor":     cfg.DefaultProcessor,
+			})
+		})
+
+		// Overview Analytics Endpoint
+		mux.HandleFunc("GET /api/overview", func(w http.ResponseWriter, r *http.Request) {
+			if !requireAuth(w, r) {
+				return
+			}
+			ctx := r.Context()
+			analytics, _ := queries.GetPaymentAnalytics(ctx)
+			volumeSeries, _ := queries.GetPaymentVolumeSeries(ctx)
+			violations, _ := ledgerService.CheckInvariants(ctx)
+			idempStats, _ := queries.GetIdempotencyStats(ctx)
+			duplicateCheck, _ := queries.CheckDuplicatePayments(ctx)
+			webhookStats, _ := queries.GetWebhookStatsAdmin(ctx)
+			outboxStats, _ := queries.GetOutboxStats(ctx)
+			recentPayments, _ := queries.ListRecentPaymentsAdmin(ctx, 8)
+			recentWebhooks, _ := queries.ListWebhookDeliveriesAdmin(ctx, 8, 0, pgtype.Text{}, pgtype.Text{})
+
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"analytics":         analytics,
+				"volume_series":     volumeSeries,
+				"ledger_ok":         len(violations) == 0,
+				"violation_count":   len(violations),
+				"idempotency_stats": idempStats,
+				"duplicate_check":   duplicateCheck,
+				"webhook_stats":     webhookStats,
+				"outbox_stats":      outboxStats,
+				"recent_payments":   recentPayments,
+				"recent_webhooks":   recentWebhooks,
+			})
+		})
+
+		// Paginated & Filterable Payments Explorer Endpoint
+		mux.HandleFunc("GET /api/payments", func(w http.ResponseWriter, r *http.Request) {
+			if !requireAuth(w, r) {
+				return
+			}
+			q := r.URL.Query()
+			page, _ := strconv.Atoi(q.Get("page"))
+			if page < 1 {
+				page = 1
+			}
+			limit, _ := strconv.Atoi(q.Get("limit"))
+			if limit < 1 || limit > 100 {
+				limit = 20
+			}
+			offset := (page - 1) * limit
+
+			statusFilter := strings.TrimSpace(q.Get("status"))
+			merchantFilter := strings.TrimSpace(q.Get("merchant_id"))
+			searchQuery := strings.TrimSpace(q.Get("search"))
+			sortBy := strings.TrimSpace(q.Get("sort_by"))
+
+			var minAmt, maxAmt pgtype.Int8
+			if v, err := strconv.ParseInt(strings.TrimSpace(q.Get("min_amount")), 10, 64); err == nil {
+				minAmt = pgtype.Int8{Int64: v, Valid: true}
+			}
+			if v, err := strconv.ParseInt(strings.TrimSpace(q.Get("max_amount")), 10, 64); err == nil {
+				maxAmt = pgtype.Int8{Int64: v, Valid: true}
+			}
+
+			var dateFrom, dateTo pgtype.Timestamptz
+			if t, err := time.Parse("2006-01-02", strings.TrimSpace(q.Get("date_from"))); err == nil {
+				dateFrom = pgtype.Timestamptz{Time: t, Valid: true}
+			}
+			if t, err := time.Parse("2006-01-02", strings.TrimSpace(q.Get("date_to"))); err == nil {
+				dateTo = pgtype.Timestamptz{Time: t.Add(24*time.Hour - time.Nanosecond), Valid: true}
+			}
+
+			items, total, err := queries.SearchPaymentsAdminPaginated(r.Context(), db.SearchPaymentsPaginatedParams{
+				Limit:      int32(limit),
+				Offset:     int32(offset),
+				Status:     pgtype.Text{String: statusFilter, Valid: statusFilter != "" && statusFilter != "all"},
+				MerchantID: pgtype.Text{String: merchantFilter, Valid: merchantFilter != "" && merchantFilter != "all"},
+				Search:     pgtype.Text{String: searchQuery, Valid: searchQuery != ""},
+				MinAmount:  minAmt,
+				MaxAmount:  maxAmt,
+				DateFrom:   dateFrom,
+				DateTo:     dateTo,
+				SortBy:     sortBy,
+			})
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+
+			merchants, _ := queries.ListMerchants(r.Context())
+			type safeMerchant struct {
+				ID         string `json:"id"`
+				Name       string `json:"name"`
+				WebhookURL string `json:"webhook_url"`
+			}
+			safeMerchants := make([]safeMerchant, 0, len(merchants))
+			for _, m := range merchants {
+				safeMerchants = append(safeMerchants, safeMerchant{
+					ID:         m.ID,
+					Name:       m.Name,
+					WebhookURL: m.WebhookUrl.String,
+				})
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"payments":  items,
+				"total":     total,
+				"page":      page,
+				"limit":     limit,
+				"merchants": safeMerchants,
+			})
+		})
+
+		// Risk Monitoring Endpoint
+		mux.HandleFunc("GET /api/risk", func(w http.ResponseWriter, r *http.Request) {
+			if !requireAuth(w, r) {
+				return
+			}
+			q := r.URL.Query()
+			outcome := strings.TrimSpace(q.Get("outcome"))
+			rule := strings.TrimSpace(q.Get("rule"))
+
+			reviews, _ := queries.ListPaymentsByStatus(r.Context(), "requires_review")
+			decisions, _ := queries.ListRecentRiskDecisions(
+				r.Context(),
+				50,
+				0,
+				pgtype.Text{String: outcome, Valid: outcome != "" && outcome != "all"},
+				pgtype.Text{String: rule, Valid: rule != "" && rule != "all"},
+			)
+
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"reviews":   reviews,
+				"decisions": decisions,
+				"rules": []map[string]any{
+					{
+						"name":        "amount_cap",
+						"description": "Flags payments >= $500.00 (50,000 cents) for manual review and blocks payments >= $5,000.00 (500,000 cents).",
+						"review_at":   50000,
+						"block_at":    500000,
+					},
+					{
+						"name":        "velocity",
+						"description": "Flags or blocks merchants exceeding 20 payment attempts within a 1-minute sliding window.",
+						"max_count":   20,
+						"window":      "1m",
+					},
+				},
+			})
+		})
+
+		// Webhooks Monitoring Endpoint
+		mux.HandleFunc("GET /api/webhooks", func(w http.ResponseWriter, r *http.Request) {
+			if !requireAuth(w, r) {
+				return
+			}
+			q := r.URL.Query()
+			state := strings.TrimSpace(q.Get("state"))
+			search := strings.TrimSpace(q.Get("search"))
+
+			deliveries, _ := queries.ListWebhookDeliveriesAdmin(
+				r.Context(),
+				50,
+				0,
+				pgtype.Text{String: state, Valid: state != "" && state != "all"},
+				pgtype.Text{String: search, Valid: search != ""},
+			)
+			stats, _ := queries.GetWebhookStatsAdmin(r.Context())
+
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"deliveries": deliveries,
+				"stats":      stats,
+			})
+		})
+
+		// Ledger Explorer Endpoint
+		mux.HandleFunc("GET /api/ledger", func(w http.ResponseWriter, r *http.Request) {
+			if !requireAuth(w, r) {
+				return
+			}
+			q := r.URL.Query()
+			page, _ := strconv.Atoi(q.Get("page"))
+			if page < 1 {
+				page = 1
+			}
+			limit := 30
+			offset := (page - 1) * limit
+			direction := strings.TrimSpace(q.Get("direction"))
+			search := strings.TrimSpace(q.Get("search"))
+
+			entries, _ := queries.ListRecentLedgerEntriesAdmin(
+				r.Context(),
+				int32(limit),
+				int32(offset),
+				pgtype.Text{String: direction, Valid: direction != "" && direction != "all"},
+				pgtype.Text{String: search, Valid: search != ""},
+			)
+			totals, _ := queries.GetLedgerTotals(r.Context())
+			violations, err := ledgerService.CheckInvariants(r.Context())
+			invariantVerified := err == nil
+
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"entries":            entries,
+				"totals":             totals,
+				"invariant_verified": invariantVerified,
+				"ledger_ok":          invariantVerified && len(violations) == 0,
+				"violations":         violations,
+				"page":               page,
+				"limit":              limit,
+			})
+		})
+
+		// System Health Endpoint
+		mux.HandleFunc("GET /api/system-health", func(w http.ResponseWriter, r *http.Request) {
+			if !requireAuth(w, r) {
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+			defer cancel()
+
+			pgStatus := "ok"
+			if err := pool.Ping(ctx); err != nil {
+				pgStatus = err.Error()
+			}
+
+			redisStatus := "unavailable"
+			if cfg.RedisURL != "" {
+				if rdb, err := platform.ConnectRedis(ctx, cfg.RedisURL); err != nil {
+					redisStatus = "unhealthy: " + err.Error()
+				} else {
+					redisStatus = "ok"
+					_ = rdb.Close()
+				}
+			}
+
+			apiBase := fmt.Sprintf("http://127.0.0.1:%d", cfg.APIPort)
+			httpClient := &http.Client{Timeout: 2 * time.Second}
+
+			fetchAPI := func(path string) (string, int, string) {
+				resp, err := httpClient.Get(apiBase + path)
+				if err != nil {
+					return "unavailable", 0, err.Error()
+				}
+				defer resp.Body.Close()
+				b, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+					return "ok", resp.StatusCode, string(b)
+				}
+				return "unhealthy", resp.StatusCode, string(b)
+			}
+
+			healthzState, healthzCode, healthzBody := fetchAPI("/healthz")
+			readyzState, readyzCode, readyzBody := fetchAPI("/readyz")
+			metricsState, _, metricsBody := fetchAPI("/metrics")
+
+			outboxStats, _ := queries.GetOutboxStats(ctx)
+			webhookStats, _ := queries.GetWebhookStatsAdmin(ctx)
+			analytics, _ := queries.GetPaymentAnalytics(ctx)
+
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"environment":     "test_mode",
+				"api_port":        cfg.APIPort,
+				"admin_port":      cfg.AdminPort,
+				"processor":       cfg.DefaultProcessor,
+				"postgres":        pgStatus,
+				"redis":           redisStatus,
+				"api_healthz":     map[string]any{"state": healthzState, "status_code": healthzCode, "body": healthzBody},
+				"api_readyz":      map[string]any{"state": readyzState, "status_code": readyzCode, "body": readyzBody},
+				"metrics":         map[string]any{"state": metricsState, "raw": metricsBody},
+				"outbox_stats":    outboxStats,
+				"webhook_stats":   webhookStats,
+				"payment_summary": analytics,
+			})
+		})
+
+		// Playground: Real Idempotency Execution Endpoint (supports single, replay, conflict, and skip_settle)
+		mux.HandleFunc("POST /api/playground/execute", func(w http.ResponseWriter, r *http.Request) {
+			if !requireAuth(w, r) {
+				return
+			}
+			if strings.HasPrefix(cfg.StripeAPIKey, "sk_live_") {
+				http.Error(w, "Forbidden: playground rejected when live Stripe key is configured", http.StatusForbidden)
+				return
+			}
+
+			var reqBody struct {
+				MerchantID     string         `json:"merchant_id"`
+				Amount         int64          `json:"amount"`
+				Currency       string         `json:"currency"`
+				Description    string         `json:"description"`
+				IdempotencyKey string         `json:"idempotency_key"`
+				AutoSettle     bool           `json:"auto_settle"`
+				Metadata       map[string]any `json:"metadata"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&reqBody); err != nil {
+				http.Error(w, "invalid JSON payload", http.StatusBadRequest)
+				return
+			}
+			if reqBody.Amount <= 0 {
+				http.Error(w, "amount must be positive", http.StatusBadRequest)
+				return
+			}
+			if reqBody.Currency == "" {
+				reqBody.Currency = "usd"
+			}
+			if reqBody.IdempotencyKey == "" {
+				reqBody.IdempotencyKey = fmt.Sprintf("pg_%d", time.Now().UnixNano())
+			}
+
+			var merchant db.Merchants
+			if reqBody.MerchantID != "" {
+				m, err := queries.GetMerchantByID(r.Context(), reqBody.MerchantID)
+				if err != nil {
+					http.Error(w, "merchant not found", http.StatusBadRequest)
+					return
+				}
+				merchant = m
+			} else {
+				merchants, _ := queries.ListMerchants(r.Context())
+				if len(merchants) > 0 {
+					merchant = merchants[0]
+				} else {
+					merchant, _ = queries.CreateMerchant(r.Context(), db.CreateMerchantParams{
+						ID:            platform.NewID(platform.PrefixMerchant),
+						Name:          "Playground Demo Merchant",
+						ApiKeyHash:    []byte("playground_hash"),
+						WebhookSecret: "whsec_playground",
+					})
+				}
+			}
+
+			meta := reqBody.Metadata
+			if meta == nil {
+				meta = map[string]any{}
+			}
+			if reqBody.Description != "" {
+				meta["description"] = reqBody.Description
+			}
+			payloadObj := map[string]any{
+				"amount":   reqBody.Amount,
+				"currency": strings.ToLower(reqBody.Currency),
+			}
+			if len(meta) > 0 {
+				payloadObj["metadata"] = meta
+			}
+			rawPayload, _ := json.Marshal(payloadObj)
+
+			httpReq := httptest.NewRequest("POST", "/v1/payments", bytes.NewReader(rawPayload))
+			httpReq.Header.Set("Idempotency-Key", reqBody.IdempotencyKey)
+			httpReq.Header.Set("Content-Type", "application/json")
+			httpReq = httpReq.WithContext(api.ContextWithMerchant(httpReq.Context(), &merchant))
+
+			rec := httptest.NewRecorder()
+			paymentsHandler.CreatePayment(rec, httpReq)
+
+			var parsedResp any
+			_ = json.Unmarshal(rec.Body.Bytes(), &parsedResp)
+
+			var paymentID string
+			if m, ok := parsedResp.(map[string]any); ok {
+				if pid, ok := m["id"].(string); ok {
+					paymentID = pid
+				}
+			}
+
+			if reqBody.AutoSettle && rec.Code == http.StatusCreated && paymentID != "" && rec.Header().Get("Idempotent-Replayed") != "true" {
+				_ = settlePayment(r.Context(), pool, queries, ledgerService, fastPSP, paymentID, merchant.ID)
+				if updated, err := queries.GetPaymentByIDAdmin(r.Context(), paymentID); err == nil {
+					parsedResp = updated
+				}
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status_code":        rec.Code,
+				"idempotent_replayed": rec.Header().Get("Idempotent-Replayed") == "true",
+				"idempotency_key":    reqBody.IdempotencyKey,
+				"payment_id":         paymentID,
+				"request_payload":    payloadObj,
+				"response":           parsedResp,
+			})
+		})
+
 		// JSON live data endpoint for polling / SSE
 		mux.HandleFunc("GET /api/dashboard-data", func(w http.ResponseWriter, r *http.Request) {
 			if !requireAuth(w, r) {
@@ -459,6 +854,8 @@ func runAdmin(cfg *platform.Config, logger *slog.Logger, args []string) error {
 			ledgerEntries, _ := queries.ListLedgerEntriesForPayment(r.Context(), id)
 			idempKey, _ := queries.GetIdempotencyKeyByPaymentID(r.Context(), id)
 			webhooksList, _ := queries.ListWebhookDeliveriesForPayment(r.Context(), id)
+			riskDecisions, _ := queries.ListRiskDecisionsForPayment(r.Context(), id)
+			merchant, _ := queries.GetMerchantByID(r.Context(), payment.MerchantID)
 
 			var debitsTotal int64
 			var creditsTotal int64
@@ -472,14 +869,16 @@ func runAdmin(cfg *platform.Config, logger *slog.Logger, args []string) error {
 
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"payment":        payment,
-				"events":         events,
-				"ledger_entries": ledgerEntries,
+				"payment":         payment,
+				"merchant":        map[string]any{"id": merchant.ID, "name": merchant.Name, "webhook_url": merchant.WebhookUrl.String},
+				"events":          events,
+				"ledger_entries":  ledgerEntries,
 				"ledger_balanced": (debitsTotal - creditsTotal) == 0,
-				"debits_total":   debitsTotal,
-				"credits_total":  creditsTotal,
-				"idempotency":    idempKey,
-				"webhooks":       webhooksList,
+				"debits_total":    debitsTotal,
+				"credits_total":   creditsTotal,
+				"idempotency":     idempKey,
+				"webhooks":        webhooksList,
+				"risk_decisions":  riskDecisions,
 			})
 		})
 
@@ -1103,16 +1502,37 @@ func runAdmin(cfg *platform.Config, logger *slog.Logger, args []string) error {
 			http.Redirect(w, r, "/#storm-results", http.StatusSeeOther)
 		})
 
-		// Main HTML Dashboard View
+		// Admin API Root Status
 		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 			if !requireAuth(w, r) {
 				return
 			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write([]byte(dashboardHTML))
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"service":  "minipay-admin",
+				"status":   "ok",
+				"frontend": "http://localhost:5173",
+			})
 		})
 
-		return http.ListenAndServe(addr, mux)
+		corsHandler := func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				origin := r.Header.Get("Origin")
+				if origin == "http://localhost:5173" || origin == "http://127.0.0.1:5173" || origin == "http://localhost:4173" {
+					w.Header().Set("Access-Control-Allow-Origin", origin)
+					w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+					w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+					w.Header().Set("Access-Control-Allow-Credentials", "true")
+				}
+				if r.Method == http.MethodOptions {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
+		}
+
+		return http.ListenAndServe(addr, corsHandler(mux))
 
 	default:
 		return fmt.Errorf("unknown admin command: %s", args[0])

@@ -59,6 +59,8 @@ flowchart LR
 
 ## Quickstart
 
+### 1. Prerequisites & Infrastructure
+
 ```bash
 # 1. Clone and enter the project
 git clone https://github.com/Nishat30/Mini-Pay.git
@@ -70,12 +72,38 @@ cp .env.example .env
 # 3. Start dependencies (Postgres 16, Redis 7)
 make up
 
-# 4. Run migrations
+# 4. Run database migrations
 make migrate
-
-# 5. Start the API server
-go run ./cmd/minipay api
 ```
+
+### 2. Run the Backend Services (`server/`)
+
+Open separate terminals inside `server/` for the backend processes:
+
+```bash
+# Terminal 1: Start the HTTP API server (:8080)
+cd server && go run ./cmd/minipay api
+
+# Terminal 2: Start the background worker (outbox settlement & webhook dispatcher)
+cd server && go run ./cmd/minipay worker
+
+# Terminal 3: Start the Admin Dashboard backend (:8081)
+cd server && go run ./cmd/minipay admin dashboard -port 8081 -user admin -pass secret
+```
+
+### 3. Run the Frontend Console (`web/`)
+
+```bash
+# Terminal 4: Install dependencies and start the Vite dev server (:5173)
+cd web
+cp .env.example .env
+npm install
+npm run dev
+```
+
+Open **`http://localhost:5173`** in your browser and sign in with the admin credentials passed to `minipay admin dashboard` (default: `admin` / `secret`).
+
+> **Note:** The Vite dev server proxies `/api` and `/simulate-retry-storm` requests to `http://localhost:8081` (or `VITE_API_BASE_URL` in `web/.env`). Start `minipay api` (:8080) if you want `/healthz`, `/readyz`, and Prometheus `/metrics` probes on the **System Health** page to report live status.
 
 ## Stack
 
@@ -87,6 +115,7 @@ go run ./cmd/minipay api
 | SQL | pgx v5 + sqlc + golang-migrate | Type-safe generated code from SQL |
 | HTTP | net/http (Go 1.22+ routing) | No extra dependency needed |
 | Logging | log/slog | Standard library structured logging |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, Recharts, Zustand | Interactive infrastructure console in `web/` |
 | Testing | testcontainers-go, k6, toxiproxy | Real dependencies, load testing, fault injection |
 
 See [ADR 0001](docs/adr/0001-stack-and-why.md) for the full rationale.

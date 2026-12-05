@@ -18,28 +18,27 @@ down:
 
 # Run unit tests with race detection.
 test:
-	go test -race -shuffle=on -count=1 ./...
+	cd server && go test -race -shuffle=on -count=1 ./...
 
 # Run integration tests (requires running Postgres and Redis).
 test-integration:
-	go test -race -shuffle=on -count=1 -tags=integration ./...
+	cd server && go test -race -shuffle=on -count=1 -tags=integration ./...
 
 # Run linter.
 lint:
-	golangci-lint run ./...
-	go vet ./...
+	cd server && golangci-lint run ./... && go vet ./...
 
 # Generate sqlc code from queries.
 sqlc:
-	sqlc generate
+	cd server && sqlc generate
 
 # Run database migrations up.
 migrate:
-	go run ./cmd/minipay migrate up
+	cd server && go run ./cmd/minipay migrate up
 
 # Run load tests with k6.
 load:
-	k6 run test/k6/load.js
+	k6 run server/test/k6/load.js
 
 # Run the demo script.
 demo:
@@ -47,7 +46,15 @@ demo:
 
 # Build the binary.
 build:
-	go build -o bin/minipay ./cmd/minipay
+	cd server && go build -o ../bin/minipay ./cmd/minipay
+
+# Start frontend dev server.
+web-dev:
+	cd web && npm run dev
+
+# Build frontend production bundle.
+web-build:
+	cd web && npm run lint && npm run build
 
 # Clean build artifacts.
 clean:
