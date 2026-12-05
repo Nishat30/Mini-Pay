@@ -43,3 +43,10 @@ WHERE aggregate_id = $1 AND processed_at IS NULL;
 UPDATE outbox_events
 SET available_at = $2
 WHERE id = $1;
+
+-- name: GetOutboxStats :one
+SELECT
+  COUNT(*) FILTER (WHERE processed_at IS NULL)::bigint AS pending_count,
+  COUNT(*) FILTER (WHERE processed_at IS NOT NULL)::bigint AS processed_count,
+  COUNT(*)::bigint AS total_count
+FROM outbox_events;

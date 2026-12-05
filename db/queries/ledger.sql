@@ -51,3 +51,33 @@ JOIN ledger_accounts a ON e.account_id = a.id
 WHERE t.payment_id = $1
 ORDER BY e.id ASC;
 
+-- name: ListRecentLedgerEntriesAdmin :many
+SELECT
+  e.id,
+  e.transaction_id,
+  e.account_id,
+  e.direction,
+  e.amount,
+  e.currency,
+  a.kind AS account_kind,
+  a.merchant_id,
+  t.payment_id,
+  t.kind AS transaction_kind,
+  t.reference,
+  t.created_at
+FROM ledger_entries e
+JOIN ledger_transactions t ON e.transaction_id = t.id
+JOIN ledger_accounts a ON e.account_id = a.id
+WHERE (sqlc.narg('direction')::text IS NULL OR e.direction = sqlc.narg('direction'))
+  AND (sqlc.narg('search')::text IS NULL OR t.payment_id ILIKE '%' || sqlc.narg('search') || '%' OR t.reference ILIKE '%' || sqlc.narg('search') || '%' OR e.transaction_id ILIKE '%' || sqlc.narg('search') || '%')
+ORDER BY e.id DESC
+LIMIT $1 OFFSET $2;
+
+-- name: GetLedgerTotals :one
+SELECT
+  COALESCE(SUM(CASE WHEN direction = 'debit' THEN amount ELSE 0 END), 0)::bigint AS total_debits,
+  COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE 0 END), 0)::bigint AS total_credits,
+  COUNT(*)::bigint AS total_entries,
+  COUNT(DISTINCT transaction_id)::bigint AS total_transactions
+FROM ledger_entries;
+

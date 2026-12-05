@@ -84,5 +84,55 @@ WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
 ORDER BY created_at DESC
 LIMIT $1;
 
+-- name: GetPaymentAnalytics :one
+SELECT
+  COUNT(*)::bigint AS total_count,
+  COALESCE(SUM(CASE WHEN status IN ('succeeded', 'refunded') THEN amount ELSE 0 END), 0)::bigint AS total_volume,
+  COUNT(*) FILTER (WHERE status = 'succeeded')::bigint AS succeeded_count,
+  COUNT(*) FILTER (WHERE status = 'failed')::bigint AS failed_count,
+  COUNT(*) FILTER (WHERE status = 'processing')::bigint AS processing_count,
+  COUNT(*) FILTER (WHERE status = 'requires_review')::bigint AS requires_review_count,
+  COUNT(*) FILTER (WHERE status = 'refunded')::bigint AS refunded_count
+FROM payments;
+
+-- name: GetPaymentVolumeSeries :many
+SELECT
+  date_trunc('hour', created_at)::timestamptz AS bucket,
+  COALESCE(SUM(CASE WHEN status IN ('succeeded', 'refunded') THEN amount ELSE 0 END), 0)::bigint AS volume,
+  COUNT(*)::bigint AS total_count,
+  COUNT(*) FILTER (WHERE status = 'succeeded')::bigint AS succeeded_count,
+  COUNT(*) FILTER (WHERE status = 'failed')::bigint AS failed_count
+FROM payments
+WHERE created_at >= now() - interval '7 days'
+GROUP BY 1
+ORDER BY 1 ASC;
+
+-- name: SearchPaymentsAdminPaginated :many
+SELECT * FROM payments
+WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
+  AND (sqlc.narg('merchant_id')::text IS NULL OR merchant_id = sqlc.narg('merchant_id'))
+  AND (sqlc.narg('search')::text IS NULL OR id ILIKE '%' || sqlc.narg('search') || '%' OR merchant_id ILIKE '%' || sqlc.narg('search') || '%' OR processor_ref ILIKE '%' || sqlc.narg('search') || '%')
+  AND (sqlc.narg('min_amount')::bigint IS NULL OR amount >= sqlc.narg('min_amount'))
+  AND (sqlc.narg('max_amount')::bigint IS NULL OR amount <= sqlc.narg('max_amount'))
+  AND (sqlc.narg('date_from')::timestamptz IS NULL OR created_at >= sqlc.narg('date_from'))
+  AND (sqlc.narg('date_to')::timestamptz IS NULL OR created_at <= sqlc.narg('date_to'))
+ORDER BY
+  CASE WHEN @sort_by::text = 'amount_asc' THEN amount END ASC,
+  CASE WHEN @sort_by::text = 'amount_desc' THEN amount END DESC,
+  CASE WHEN @sort_by::text = 'created_asc' THEN created_at END ASC,
+  created_at DESC
+LIMIT $1 OFFSET $2;
+
+-- name: CountPaymentsAdminFiltered :one
+SELECT COUNT(*)::bigint AS total
+FROM payments
+WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
+  AND (sqlc.narg('merchant_id')::text IS NULL OR merchant_id = sqlc.narg('merchant_id'))
+  AND (sqlc.narg('search')::text IS NULL OR id ILIKE '%' || sqlc.narg('search') || '%' OR merchant_id ILIKE '%' || sqlc.narg('search') || '%' OR processor_ref ILIKE '%' || sqlc.narg('search') || '%')
+  AND (sqlc.narg('min_amount')::bigint IS NULL OR amount >= sqlc.narg('min_amount'))
+  AND (sqlc.narg('max_amount')::bigint IS NULL OR amount <= sqlc.narg('max_amount'))
+  AND (sqlc.narg('date_from')::timestamptz IS NULL OR created_at >= sqlc.narg('date_from'))
+  AND (sqlc.narg('date_to')::timestamptz IS NULL OR created_at <= sqlc.narg('date_to'));
+
 
 

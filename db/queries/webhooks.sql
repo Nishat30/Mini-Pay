@@ -60,4 +60,35 @@ SET state = 'pending',
 WHERE id = $1
 RETURNING *;
 
+-- name: ListWebhookDeliveriesAdmin :many
+SELECT
+  d.id,
+  d.merchant_id,
+  m.name AS merchant_name,
+  m.webhook_url,
+  d.event_id,
+  e.type AS event_type,
+  e.aggregate_id AS payment_id,
+  d.state,
+  d.attempts,
+  d.next_attempt_at,
+  d.last_status,
+  d.last_error,
+  d.created_at
+FROM webhook_deliveries d
+JOIN outbox_events e ON d.event_id = e.id
+JOIN merchants m ON d.merchant_id = m.id
+WHERE (sqlc.narg('state')::text IS NULL OR d.state = sqlc.narg('state'))
+  AND (sqlc.narg('search')::text IS NULL OR d.id ILIKE '%' || sqlc.narg('search') || '%' OR e.aggregate_id ILIKE '%' || sqlc.narg('search') || '%' OR e.type ILIKE '%' || sqlc.narg('search') || '%')
+ORDER BY d.created_at DESC
+LIMIT $1 OFFSET $2;
+
+-- name: GetWebhookStatsAdmin :one
+SELECT
+  COUNT(*)::bigint AS total_count,
+  COUNT(*) FILTER (WHERE state = 'pending')::bigint AS pending_count,
+  COUNT(*) FILTER (WHERE state = 'succeeded')::bigint AS succeeded_count,
+  COUNT(*) FILTER (WHERE state = 'dead')::bigint AS dead_count
+FROM webhook_deliveries;
+
 
